@@ -1,0 +1,15 @@
+[2026-12-10 23:59:58] production.DEBUG: Cache miss {"key":"users.7"}
+[2026-12-11 08:00:01] production.INFO: Usuário logado {"user_id":7,"ip":"10.0.0.4"}
+[2026-12-11 08:00:05] production.WARNING: Pagamento lento {"order_id":42,"gateway":"stripe","ms":3200}
+[2026-12-11 08:01:12] production.ERROR: Undefined variable $total {"userId":7,"exception":"[object] (ErrorException(code: 0): Undefined variable $total at /var/www/app/Http/Controllers/OrderController.php:58)
+[stacktrace]
+#0 /var/www/vendor/laravel/framework/src/Illuminate/Foundation/Bootstrap/HandleExceptions.php(255): Illuminate\\Foundation\\Bootstrap\\HandleExceptions->handleError(2, 'Undefined varia...', '/var/www/app/Ht...', 58)
+#1 /var/www/app/Http/Controllers/OrderController.php(58): Illuminate\\Foundation\\Bootstrap\\HandleExceptions->Illuminate\\Foundation\\Bootstrap\\{closure}(2, 'Undefined varia...', '/var/www/app/Ht...', 58)
+#2 /var/www/vendor/laravel/framework/src/Illuminate/Routing/Controller.php(54): App\\Http\\Controllers\\OrderController->store(Object(Illuminate\\Http\\Request))
+#3 /var/www/vendor/laravel/framework/src/Illuminate/Routing/ControllerDispatcher.php(43): Illuminate\\Routing\\Controller->callAction('store', Array)
+#4 /var/www/public/index.php(51): Illuminate\\Foundation\\Http\\Kernel->handle(Object(Illuminate\\Http\\Request))
+#5 {main}
+"} 
+[2026-12-11 08:02:00] production.INFO: Pedido criado {"order_id":43}
+[2026-12-11 08:03:30] production.CRITICAL: Banco de dados indisponível {"connection":"mysql","host":"db.internal","attempts":3,"last_error":"SQLSTATE[HY000] [2002] Connection refused"}
+[2026-12-11 08:04:00] production.INFO: Fila processada {"jobs":12}

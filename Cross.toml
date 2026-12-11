@@ -1,0 +1,4 @@
+# A imagem da versão publicada do cross (0.2.5) tem um mingw antigo, sem a
+# libsynchronization exigida pelo Rust atual; a imagem `main` já traz um mingw novo.
+[target.x86_64-pc-windows-gnu]
+image = "ghcr.io/cross-rs/x86_64-pc-windows-gnu:main"
