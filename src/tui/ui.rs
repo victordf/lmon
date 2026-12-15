@@ -110,12 +110,19 @@ fn draw_status(f: &mut Frame, area: Rect, app: &App) {
 
     let mut right = match app.screen {
         Screen::Logs => screens::logs::status_right(app),
-        Screen::Jobs => Vec::new(),
+        Screen::Jobs => screens::jobs::status_right(&app.jobs),
     };
     right.push(Span::styled(" ? ajuda ", dark()));
     let right = Line::from(right);
 
     let left: Line = match &app.mode {
+        Mode::Confirm { prompt, .. } => Line::from(vec![
+            Span::styled(
+                " ? ",
+                Style::new().fg(Color::Yellow).add_modifier(Modifier::BOLD),
+            ),
+            Span::styled(prompt.clone(), Style::new().fg(Color::Yellow)),
+        ]),
         Mode::Search { text, error } => {
             let mut spans = vec![
                 Span::styled(" / ", Style::new().fg(ACCENT).add_modifier(Modifier::BOLD)),
@@ -138,7 +145,7 @@ fn draw_status(f: &mut Frame, area: Rect, app: &App) {
             )),
             None => match app.screen {
                 Screen::Logs => screens::logs::filters_line(app),
-                Screen::Jobs => screens::jobs::status_left(),
+                Screen::Jobs => screens::jobs::status_left(&app.jobs),
             },
         },
     };
@@ -157,16 +164,18 @@ fn draw_detail(f: &mut Frame, app: &mut App) {
         .border_style(Style::new().fg(ACCENT));
     let inner = block.inner(area);
 
-    let Some(entry) = app
-        .current()
-        .and_then(|s| s.view.selected_seq().and_then(|seq| s.entry(seq)))
-    else {
+    let content = match app.screen {
+        Screen::Logs => app
+            .current()
+            .and_then(|s| s.view.selected_seq().and_then(|seq| s.entry(seq)))
+            .map(|entry| app.fmt.format_detail(entry)),
+        Screen::Jobs => screens::jobs::detail_lines(&app.jobs, &app.fmt),
+    };
+    let Some(content) = content else {
         app.mode = Mode::Normal;
         return;
     };
-    let lines: Vec<Line> = app
-        .fmt
-        .format_detail(entry)
+    let lines: Vec<Line> = content
         .iter()
         .flat_map(|l| wrap_line(l, inner.width as usize))
         .collect();
@@ -209,6 +218,15 @@ const HELP: &[(&str, &str)] = &[
         "roda rola · clique seleciona (Shift+arrastar copia texto)",
     ),
     ("q  Ctrl+C", "sair"),
+    ("", ""),
+    (
+        "Jobs",
+        "Tab ← → foco · ↑↓ navega · Enter detalhes · / filtra",
+    ),
+    ("F5", "atualiza agora (sozinho a cada 3 s)"),
+    ("w", "liga/desliga o worker do lmon (queue:work)"),
+    ("r  x", "em Falhas: reenfileira / apaga (pede confirmação)"),
+    ("c", "escolhe o container de novo"),
 ];
 
 fn draw_help(f: &mut Frame) {

@@ -256,7 +256,7 @@ fn message_style(level: Level) -> Style {
 }
 
 /// Frames do código da aplicação (`app/`) em destaque; `vendor/` e `{main}` esmaecidos.
-fn frame_style(line: &str) -> Style {
+pub fn frame_style(line: &str) -> Style {
     if line.starts_with("[previous exception]") {
         Style::new().fg(Color::Red)
     } else if line.contains("/vendor/") || line.ends_with("{main}") {

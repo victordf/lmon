@@ -6,9 +6,9 @@ mostra o arquivo selecionado. O visualizador tem cores por nível, contexto JSON
 stack traces agrupados (frames de `app/` em destaque, `vendor/` esmaecidos) e filtros.
 Linhas em outros formatos recebem destaque genérico pela palavra-chave do nível.
 
-O menu superior alterna entre as telas **Logs** (descrita aqui) e **Jobs**, o monitor de
-jobs, que ainda está em desenvolvimento e por enquanto mostra só um aviso. Os logs
-continuam sendo monitorados enquanto a tela de Jobs está aberta.
+O menu superior alterna entre as telas **Logs** (descrita aqui) e **Jobs** (monitor das
+filas, [abaixo](#tela-de-jobs)). Os logs continuam sendo monitorados enquanto a tela de
+Jobs está aberta.
 
 ```
  lmon   1 Logs   2 Jobs            ~/projetos/loja/storage/logs · 3 arquivo(s)
@@ -77,6 +77,61 @@ Com a captura de mouse ativa, selecione texto com **Shift + arrastar** (Windows 
 | `--no-trace` / `--trace-lines <N>` | oculta ou limita o stack trace |
 | `--max-entries <N>` | entradas mantidas em memória por arquivo (padrão 5000) |
 | `--plain` | saída simples, sem interface (ver abaixo) |
+| `--php <CAMINHO>` | [jobs] PHP do host a usar (padrão: o `php` do PATH) |
+| `--container <NOME>` / `--workdir <DIR>` | [jobs] container Docker do projeto e a pasta dele lá dentro |
+| `--queue <FILAS>` | [jobs] filas do worker do lmon e filas extras a listar (`a,b`) |
+
+## Tela de Jobs
+
+Lista os jobs **em execução**, **pendentes** (e atrasados) e as **falhas** da fila do projeto,
+e as **execuções** vistas com os logs de cada uma. Suporta os drivers `database` e `redis`;
+nos outros (`sync`, `sqs`...) só as falhas aparecem.
+
+```
+ lmon   1 Logs   2 Jobs                          ~/projetos/loja/storage/logs · 3 arquivo(s)
+┌ Filas ─────────────┐┌ Execuções ─────────────────────────────────────────────────────┐
+│  Em execução      1││▌13:22:51  FAIL      Cobrar  0.56ms  2 log(s)  worker do lmon     │
+│  Pendentes        3││ 13:22:49  DONE      EnviarEmail  2.00s  2 log(s)  worker do lmon │
+│  Falhas           1││                                                                │
+│▶ Execuções        2││                                                                │
+└────────────────────┘└────────────────────────────────────────────────────────────────┘
+ docker: loja-app · Laravel 13.46.0 · database · atualizado há 1s    ● worker lmon  ? ajuda
+```
+
+**Onde o PHP roda.** A tela inicializa o Laravel do projeto para consultar a fila. Ordem:
+
+1. `php` do host, se o projeto tiver `vendor/` instalado;
+2. um container Docker que monta a pasta do projeto (detectado pelo `docker inspect`;
+   containers sem `php`, como o nginx, são ignorados). Com mais de um candidato, a tela
+   pergunta qual usar e guarda a escolha em `~/.config/lmon/projects.json`
+   (`%APPDATA%\lmon` no Windows); `c` troca;
+3. nenhum dos dois: a tela explica que depende do PHP e mostra o que foi verificado.
+
+Nada é copiado para o projeto: o lmon envia um script PHP pelo stdin do `php`.
+
+**Execuções e logs.** O Laravel não guarda histórico de jobs concluídos, então as execuções
+vêm de duas fontes:
+
+- **workers do projeto em Docker**: containers que rodam `queue:work` são lidos com
+  `docker logs -f` automaticamente. Os logs de cada execução vêm do `laravel.log`, pelo
+  horário: com vários workers em paralelo, ou dois jobs no mesmo segundo, um log pode cair
+  no job vizinho (a tela avisa). Com `LOG_CHANNEL=stderr` no container do worker, os logs
+  vêm pelo próprio `docker logs` e a associação fica exata;
+- **worker do lmon** (`w`): o lmon inicia `php artisan queue:work` com os logs no stderr
+  (`LOG_CHANNEL=stderr`) e associa cada log à execução exata. `w` de novo, ou sair do lmon,
+  para o worker com SIGTERM (ele termina o job atual). Se o projeto usa `config:cache`, o
+  `LOG_CHANNEL` do ambiente é ignorado e os logs voltam a ser associados pelo horário.
+
+| Tecla (Jobs) | Ação |
+|---|---|
+| `Tab` / `←` `→` | foco entre as categorias e a lista |
+| `↑↓` `PgUp PgDn` `Home End` | navega |
+| `Enter` | detalhes: payload, exceção com stack trace, logs da execução |
+| `/` | filtra por classe do job (regex) |
+| `F5` | atualiza agora (sozinho a cada 3 s com a tela aberta) |
+| `w` | liga / desliga o worker do lmon |
+| `r` / `x` | em Falhas: reenfileira (`queue:retry`) / apaga (`queue:forget`), com confirmação |
+| `c` | escolhe o container de novo |
 
 ### Modo simples (`--plain`)
 

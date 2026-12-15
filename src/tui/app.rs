@@ -12,6 +12,7 @@ use regex::{Regex, RegexBuilder};
 
 use crate::filter::Filter;
 use crate::formatter::Formatter;
+use crate::jobs::{Category, JobAction, JobsFocus, JobsOptions, JobsState, Phase};
 use crate::parser::Level;
 use crate::source::LogSource;
 use crate::tui::viewer::ViewState;
@@ -72,9 +73,19 @@ impl Screen {
 #[derive(Debug, Clone, PartialEq)]
 pub enum Mode {
     Normal,
-    Search { text: String, error: Option<String> },
-    Detail { scroll: usize },
+    Search {
+        text: String,
+        error: Option<String>,
+    },
+    Detail {
+        scroll: usize,
+    },
     Help,
+    /// Pergunta "s/n" na barra de status antes de uma ação da tela de Jobs.
+    Confirm {
+        action: JobAction,
+        prompt: String,
+    },
 }
 
 pub struct App {
@@ -95,12 +106,12 @@ pub struct App {
     pub sidebar_area: Rect,
     pub sidebar_offset: usize,
     pub viewer_area: Rect,
+    pub jobs: JobsState,
 }
 
 impl App {
     pub fn new(target: Target, filter: Filter, fmt: Formatter, max_entries: usize) -> Self {
         let mut app = Self {
-            dir: target.dir,
             sources: Vec::new(),
             selected: 0,
             screen: Screen::Logs,
@@ -116,6 +127,8 @@ impl App {
             sidebar_area: Rect::default(),
             sidebar_offset: 0,
             viewer_area: Rect::default(),
+            jobs: JobsState::new(workspace::project_root(&target.dir)),
+            dir: target.dir,
         };
 
         // Arquivo pedido que ainda não existe: entra na lista mesmo assim e espera.
@@ -207,6 +220,7 @@ impl App {
             match s.poll() {
                 Ok(out) => {
                     changed |= out.changed;
+                    changed |= self.jobs.log_entries(&out.entries);
                     if let Some(n) = out.notice
                         && i == self.selected
                     {
@@ -272,6 +286,13 @@ impl App {
             .intersects(KeyModifiers::CONTROL | KeyModifiers::ALT);
         match &mut self.mode {
             Mode::Help => self.mode = Mode::Normal,
+            Mode::Confirm { action, .. } => {
+                if matches!(key.code, KeyCode::Char('s' | 'S' | 'y' | 'Y')) {
+                    let action = action.clone();
+                    self.jobs.act(action);
+                }
+                self.mode = Mode::Normal;
+            }
             Mode::Detail { scroll } => match key.code {
                 KeyCode::Esc | KeyCode::Enter | KeyCode::Char('q') => self.mode = Mode::Normal,
                 KeyCode::Up | KeyCode::Char('k') => *scroll = scroll.saturating_sub(1),
@@ -320,13 +341,113 @@ impl App {
             KeyCode::Char('?') => self.mode = Mode::Help,
             _ => match self.screen {
                 Screen::Logs => self.on_logs_key(code),
-                Screen::Jobs => {}
+                Screen::Jobs => self.on_jobs_key(code),
             },
         }
     }
 
     pub fn set_screen(&mut self, screen: Screen) {
         self.screen = screen;
+        if screen == Screen::Jobs {
+            self.jobs.open();
+        }
+    }
+
+    /// Habilita a tela de Jobs (executar PHP/Docker); sem isso ela fica inativa.
+    pub fn configure_jobs(&mut self, opts: JobsOptions) {
+        self.jobs.configure(opts);
+    }
+
+    /// Eventos da tela de Jobs (snapshot, worker, linhas). Devolve true se mudou algo.
+    pub fn poll_jobs(&mut self) -> bool {
+        let changed = self.jobs.poll(self.screen == Screen::Jobs);
+        let msgs = std::mem::take(&mut self.jobs.messages);
+        for m in &msgs {
+            self.set_status(m.clone());
+        }
+        changed || !msgs.is_empty()
+    }
+
+    fn on_jobs_key(&mut self, code: KeyCode) {
+        let jobs = &mut self.jobs;
+        if let Phase::Choose {
+            candidates,
+            selected,
+            ..
+        } = &mut jobs.phase
+        {
+            match code {
+                KeyCode::Up | KeyCode::Char('k') => *selected = selected.saturating_sub(1),
+                KeyCode::Down | KeyCode::Char('j') => {
+                    *selected = (*selected + 1).min(candidates.len().saturating_sub(1))
+                }
+                KeyCode::Enter => jobs.choose(),
+                _ => {}
+            }
+            return;
+        }
+        if !matches!(jobs.phase, Phase::Ready { .. }) {
+            if code == KeyCode::Char('c') {
+                jobs.pick_again();
+            }
+            return;
+        }
+        let page = jobs.page.max(1) as isize;
+        match code {
+            KeyCode::Tab | KeyCode::BackTab => {
+                jobs.focus = match jobs.focus {
+                    JobsFocus::Categories => JobsFocus::List,
+                    JobsFocus::List => JobsFocus::Categories,
+                }
+            }
+            KeyCode::Left => jobs.focus = JobsFocus::Categories,
+            KeyCode::Right => jobs.focus = JobsFocus::List,
+            KeyCode::Up | KeyCode::Char('k') => match jobs.focus {
+                JobsFocus::Categories => jobs.move_category(-1),
+                JobsFocus::List => jobs.move_by(-1),
+            },
+            KeyCode::Down | KeyCode::Char('j') => match jobs.focus {
+                JobsFocus::Categories => jobs.move_category(1),
+                JobsFocus::List => jobs.move_by(1),
+            },
+            KeyCode::PageUp => jobs.move_by(-page),
+            KeyCode::PageDown => jobs.move_by(page),
+            KeyCode::Home | KeyCode::Char('g') => jobs.select(0),
+            KeyCode::End | KeyCode::Char('G') => jobs.select(usize::MAX),
+            KeyCode::Enter => match jobs.focus {
+                JobsFocus::Categories => jobs.focus = JobsFocus::List,
+                JobsFocus::List => {
+                    if jobs.selected_item().is_some() {
+                        self.mode = Mode::Detail { scroll: 0 };
+                    }
+                }
+            },
+            KeyCode::Char('/') => {
+                let text = jobs
+                    .filter
+                    .as_ref()
+                    .map(|r| r.as_str().to_string())
+                    .unwrap_or_default();
+                self.mode = Mode::Search { text, error: None };
+            }
+            KeyCode::F(5) => {
+                jobs.refresh();
+            }
+            KeyCode::Char('w') => jobs.toggle_worker(),
+            KeyCode::Char('c') => jobs.pick_again(),
+            KeyCode::Char(c @ ('r' | 'x')) if jobs.category == Category::Failed => {
+                if let Some(crate::jobs::Item::Failed(f)) = jobs.selected_item() {
+                    let (action, verb) = if c == 'r' {
+                        (JobAction::Retry(f.id.clone()), "Reenfileirar")
+                    } else {
+                        (JobAction::Forget(f.id.clone()), "Apagar a falha de")
+                    };
+                    let prompt = format!("{verb} {} ({})? s/n", f.name, f.id);
+                    self.mode = Mode::Confirm { action, prompt };
+                }
+            }
+            _ => {}
+        }
     }
 
     fn on_logs_key(&mut self, code: KeyCode) {
@@ -408,10 +529,16 @@ impl App {
 
     /// Busca interativa: vazio limpa; "smart case" (sem maiúsculas = ignora caixa).
     fn apply_search(&mut self, text: String) {
+        let jobs = self.screen == Screen::Jobs;
         if text.is_empty() {
-            self.filter.grep = None;
+            if jobs {
+                self.jobs.filter = None;
+            } else {
+                self.filter.grep = None;
+            }
         } else {
             match build_search_regex(&text) {
+                Ok(re) if jobs => self.jobs.filter = Some(re),
                 Ok(re) => self.filter.grep = Some(re),
                 Err(e) => {
                     let msg = e
@@ -430,7 +557,9 @@ impl App {
             }
         }
         self.mode = Mode::Normal;
-        self.filter_changed();
+        if !jobs {
+            self.filter_changed();
+        }
     }
 
     pub fn on_mouse(&mut self, m: MouseEvent) {
@@ -442,7 +571,8 @@ impl App {
                 return;
             }
         }
-        if self.screen != Screen::Logs {
+        if self.screen == Screen::Jobs {
+            self.on_jobs_mouse(m, pos);
             return;
         }
         match (&mut self.mode, m.kind) {
@@ -467,6 +597,34 @@ impl App {
                     {
                         v.select(entry);
                     }
+                }
+            }
+            _ => {}
+        }
+    }
+}
+
+impl App {
+    fn on_jobs_mouse(&mut self, m: MouseEvent, pos: Position) {
+        let jobs = &mut self.jobs;
+        match (&mut self.mode, m.kind) {
+            (Mode::Detail { scroll }, MouseEventKind::ScrollUp) => {
+                *scroll = scroll.saturating_sub(WHEEL_STEP)
+            }
+            (Mode::Detail { scroll }, MouseEventKind::ScrollDown) => *scroll += WHEEL_STEP,
+            (Mode::Normal, MouseEventKind::ScrollUp) => jobs.move_by(-(WHEEL_STEP as isize)),
+            (Mode::Normal, MouseEventKind::ScrollDown) => jobs.move_by(WHEEL_STEP as isize),
+            (Mode::Normal, MouseEventKind::Down(MouseButton::Left)) => {
+                if jobs.categories_area.contains(pos) {
+                    jobs.focus = JobsFocus::Categories;
+                    let i = (m.row - jobs.categories_area.y) as usize;
+                    if let Some(&c) = Category::ALL.get(i) {
+                        jobs.set_category(c);
+                    }
+                } else if jobs.list_area.contains(pos) {
+                    jobs.focus = JobsFocus::List;
+                    let row = (m.row - jobs.list_area.y) as usize;
+                    jobs.select(jobs.list_offset + row);
                 }
             }
             _ => {}

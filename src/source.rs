@@ -43,6 +43,8 @@ pub struct LogSource {
 pub struct PollOutcome {
     pub changed: bool,
     pub notice: Option<Notice>,
+    /// Entradas que chegaram neste poll (a tela de Jobs as associa às execuções).
+    pub entries: Vec<LogEntry>,
 }
 
 impl LogSource {
@@ -125,10 +127,14 @@ impl LogSource {
         }
 
         let changed = !lines.is_empty() || !new.is_empty() || notice.is_some();
-        for e in new {
-            self.add(e);
+        for e in &new {
+            self.add(e.clone());
         }
-        Ok(PollOutcome { changed, notice })
+        Ok(PollOutcome {
+            changed,
+            notice,
+            entries: new,
+        })
     }
 
     fn add(&mut self, e: LogEntry) {

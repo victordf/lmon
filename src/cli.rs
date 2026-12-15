@@ -50,4 +50,20 @@ pub struct Args {
     /// [plain] Desativa as cores (também respeita a variável NO_COLOR)
     #[arg(long)]
     pub no_color: bool,
+
+    /// [jobs] Executável do PHP no host (padrão: o `php` do PATH)
+    #[arg(long, value_name = "CAMINHO", conflicts_with = "container")]
+    pub php: Option<PathBuf>,
+
+    /// [jobs] Container Docker onde o projeto roda (em vez do PHP do host)
+    #[arg(long, value_name = "NOME")]
+    pub container: Option<String>,
+
+    /// [jobs] Pasta do projeto dentro do container (padrão: detectada pelo mount)
+    #[arg(long, value_name = "DIR", requires = "container")]
+    pub workdir: Option<String>,
+
+    /// [jobs] Filas do worker do lmon e filas extras a listar (separadas por vírgula)
+    #[arg(long, value_name = "FILAS", value_delimiter = ',')]
+    pub queue: Vec<String>,
 }

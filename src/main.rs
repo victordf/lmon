@@ -3,6 +3,7 @@ mod filter;
 mod follower;
 mod formatter;
 mod grouper;
+mod jobs;
 mod parser;
 mod plain;
 mod source;
@@ -69,7 +70,15 @@ fn run() -> Result<()> {
         return plain::run(&file, &filter, fmt, opts, &mut out);
     }
 
-    let app = tui::app::App::new(target, filter, fmt, args.max_entries);
+    let mut app = tui::app::App::new(target, filter, fmt, args.max_entries);
+    app.configure_jobs(jobs::JobsOptions {
+        overrides: jobs::runtime::Overrides {
+            php: args.php,
+            container: args.container,
+            workdir: args.workdir,
+        },
+        queues: args.queue,
+    });
     tui::run(app)
 }
 

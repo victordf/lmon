@@ -334,8 +334,8 @@ fn menu_switches_screens() {
     key(&mut fx.app, KeyCode::Char('2'));
     let screen = render(&mut fx.app);
     assert_eq!(fx.app.screen, Screen::Jobs);
-    assert!(screen.contains("Monitor de jobs — em breve"), "{screen}");
-    assert!(screen.contains("em desenvolvimento"));
+    // Sem `configure_jobs` (testes) o serviço não roda: nada de PHP/Docker aqui.
+    assert!(screen.contains("Iniciando…"), "{screen}");
     assert!(!screen.contains("▶ laravel.log"));
     assert!(!screen.contains("SEGUINDO"));
 
@@ -418,4 +418,164 @@ fn sources_keep_updating_on_jobs() {
 
     key(&mut fx.app, KeyCode::Char('1'));
     assert!(render(&mut fx.app).contains("[1 ⚠1]"));
+}
+
+// ── tela de Jobs ─────────────────────────────────────────────────────────
+
+fn jobs_snapshot() -> crate::jobs::bridge::Snapshot {
+    serde_json::from_str(
+        r#"{"connection":"database","driver":"database","now":1765800000,
+        "jobs":[
+          {"id":"1","queue":"default","state":"running","name":"App\\Jobs\\EnviarEmail","attempts":1,
+           "max_tries":3,"since":1765799990,"payload":{"uuid":"u1"}},
+          {"id":"2","queue":"emails","state":"pending","name":"App\\Jobs\\Lembrete","since":1765799700,"payload":{}},
+          {"id":"3","queue":"emails","state":"delayed","name":"App\\Jobs\\Cobranca","available_at":1765800600,"payload":{}}
+        ],
+        "sizes":{"default":1,"emails":2},
+        "failed":[{"id":"f-1","queue":"default","name":"App\\Jobs\\Cobrar","failed_at":"2026-12-15 10:00:00",
+          "exception":"RuntimeException: cartão recusado in /var/www/app/Jobs/Cobrar.php:20\nStack trace:\n#0 /var/www/vendor/laravel/x.php(1): handle()\n#1 {main}","payload":{}}],
+        "failed_total":1}"#,
+    )
+    .unwrap()
+}
+
+fn jobs_ready() -> Fixture {
+    let mut fx = setup();
+    fx.app.jobs.set_ready_for_test(jobs_snapshot());
+    key(&mut fx.app, KeyCode::Char('2'));
+    fx
+}
+
+#[test]
+fn jobs_lists_categories_and_items() {
+    let mut fx = jobs_ready();
+    let screen = render(&mut fx.app);
+    assert!(screen.contains("Em execução"), "{screen}");
+    assert!(screen.contains("RUNNING"));
+    assert!(screen.contains("EnviarEmail"));
+    assert!(screen.contains("1/3"));
+    assert!(screen.contains("docker: loja-app-1"));
+
+    key(&mut fx.app, KeyCode::Left);
+    key(&mut fx.app, KeyCode::Down);
+    let screen = render(&mut fx.app);
+    assert!(
+        screen.contains("Lembrete") && screen.contains("há 5m"),
+        "{screen}"
+    );
+    assert!(screen.contains("ATRASADO") && screen.contains("em 10m"));
+
+    // Filtro por classe.
+    key(&mut fx.app, KeyCode::Char('/'));
+    type_text(&mut fx.app, "cobr");
+    key(&mut fx.app, KeyCode::Enter);
+    let screen = render(&mut fx.app);
+    assert!(
+        screen.contains("Cobranca") && !screen.contains("Lembrete"),
+        "{screen}"
+    );
+    // O filtro dos logs não muda.
+    assert!(fx.app.filter.grep.is_none());
+}
+
+#[test]
+fn jobs_failed_detail_and_confirm() {
+    use crate::jobs::{Category, JobAction};
+    let mut fx = jobs_ready();
+    fx.app.jobs.set_category(Category::Failed);
+    let screen = render(&mut fx.app);
+    assert!(screen.contains("cartão recusado"), "{screen}");
+
+    key(&mut fx.app, KeyCode::Enter);
+    let screen = render(&mut fx.app);
+    assert!(screen.contains(" Detalhes "));
+    assert!(
+        screen.contains("#0 /var/www/vendor/laravel/x.php"),
+        "{screen}"
+    );
+    key(&mut fx.app, KeyCode::Esc);
+
+    key(&mut fx.app, KeyCode::Char('x'));
+    assert!(matches!(
+        &fx.app.mode,
+        Mode::Confirm { action: JobAction::Forget(id), .. } if id == "f-1"
+    ));
+    assert!(render(&mut fx.app).contains("Apagar a falha de"));
+    key(&mut fx.app, KeyCode::Char('n'));
+    assert_eq!(fx.app.mode, Mode::Normal);
+    assert_eq!(fx.app.jobs.last_action, None, "n cancela");
+    key(&mut fx.app, KeyCode::Char('r'));
+    key(&mut fx.app, KeyCode::Char('s'));
+    assert_eq!(
+        fx.app.jobs.last_action,
+        Some(JobAction::Retry("f-1".into())),
+        "s confirma"
+    );
+}
+
+#[test]
+fn jobs_executions_with_logs() {
+    use crate::jobs::{Category, JobsEvent};
+    let mut fx = jobs_ready();
+    let line = |l: &str| JobsEvent::Line {
+        origin: "worker do lmon".into(),
+        line: l.into(),
+    };
+    fx.app.jobs.handle_event(line(
+        r"  2026-12-15 10:00:00 App\Jobs\EnviarEmail ...... RUNNING",
+    ));
+    fx.app
+        .jobs
+        .handle_event(line("[2026-12-15 10:00:00] local.INFO: conectando ao SMTP"));
+    fx.app.jobs.handle_event(line(
+        r"  2026-12-15 10:00:01 App\Jobs\EnviarEmail ...... 812.5ms DONE",
+    ));
+    fx.app.jobs.set_category(Category::Executions);
+    let screen = render(&mut fx.app);
+    assert!(
+        screen.contains("DONE") && screen.contains("812.5ms"),
+        "{screen}"
+    );
+    assert!(screen.contains("1 log(s)"));
+
+    key(&mut fx.app, KeyCode::Enter);
+    let screen = render(&mut fx.app);
+    assert!(screen.contains("Logs (1)"), "{screen}");
+    assert!(screen.contains("conectando ao SMTP"));
+}
+
+#[test]
+fn jobs_phases_without_php() {
+    use crate::jobs::Phase;
+    use crate::jobs::runtime::Candidate;
+    let mut fx = setup();
+    key(&mut fx.app, KeyCode::Char('2'));
+    fx.app.jobs.phase = Phase::Unavailable {
+        notes: vec![
+            "PHP não encontrado no PATH".into(),
+            "Docker não encontrado no PATH".into(),
+        ],
+    };
+    let screen = render(&mut fx.app);
+    assert!(screen.contains("A tela de Jobs depende do PHP"), "{screen}");
+    assert!(screen.contains("Docker não encontrado no PATH"));
+
+    let c = |name: &str| Candidate {
+        name: name.into(),
+        workdir: "/var/www".into(),
+        matched: true,
+        worker: name.contains("queue"),
+        command: String::new(),
+    };
+    fx.app.jobs.phase = Phase::Choose {
+        candidates: vec![c("loja-app"), c("loja-queue")],
+        notes: vec![],
+        selected: 0,
+    };
+    key(&mut fx.app, KeyCode::Down);
+    let screen = render(&mut fx.app);
+    assert!(screen.contains("▶ loja-queue"), "{screen}");
+    assert!(screen.contains("(worker)"));
+    key(&mut fx.app, KeyCode::Enter);
+    assert_eq!(fx.app.jobs.phase, Phase::Detecting);
 }

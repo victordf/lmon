@@ -38,6 +38,15 @@ pub fn resolve(path: Option<&Path>) -> Result<Target> {
     bail!("{} não existe", path.display())
 }
 
+/// Raiz do projeto Laravel: a pasta mais próxima, subindo a partir de `dir`, que tem `artisan`.
+pub fn project_root(dir: &Path) -> Option<PathBuf> {
+    let start = dir.canonicalize().unwrap_or_else(|_| dir.to_path_buf());
+    start
+        .ancestors()
+        .find(|p| p.join("artisan").is_file())
+        .map(Path::to_path_buf)
+}
+
 impl Target {
     /// Arquivo usado no modo plain: o pedido, o `laravel.log` ou o único `.log` da pasta.
     pub fn plain_file(&self) -> Result<PathBuf> {
@@ -123,6 +132,11 @@ mod tests {
         let file = logs.join("laravel.log");
         let t = resolve(Some(&file)).unwrap();
         assert_eq!((t.dir, t.file), (logs.clone(), Some(file)));
+
+        let canon = root.path().canonicalize().unwrap();
+        assert_eq!(project_root(&logs), Some(canon.clone()));
+        assert_eq!(project_root(root.path()), Some(canon));
+        assert_eq!(project_root(&std::env::temp_dir().join("nada-aqui")), None);
 
         let future = logs.join("ainda-nao.log");
         assert_eq!(resolve(Some(&future)).unwrap().file, Some(future));

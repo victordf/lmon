@@ -87,6 +87,13 @@ pub fn run(mut app: App) -> Result<()> {
             last_scan = Instant::now();
         }
         dirty |= app.tick();
+        dirty |= app.poll_jobs();
     }
+    // Para o worker do lmon (SIGTERM, espera o job atual) com a tela ainda visível.
+    if app.jobs.worker_running {
+        app.set_status("parando o worker do lmon…".into());
+        terminal.draw(|f| ui::draw(f, &mut app))?;
+    }
+    app.jobs.shutdown();
     Ok(())
 }
