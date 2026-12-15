@@ -6,8 +6,12 @@ mostra o arquivo selecionado. O visualizador tem cores por nível, contexto JSON
 stack traces agrupados (frames de `app/` em destaque, `vendor/` esmaecidos) e filtros.
 Linhas em outros formatos recebem destaque genérico pela palavra-chave do nível.
 
+O menu superior alterna entre as telas **Logs** (descrita aqui) e **Jobs**, o monitor de
+jobs, que ainda está em desenvolvimento e por enquanto mostra só um aviso. Os logs
+continuam sendo monitorados enquanto a tela de Jobs está aberta.
+
 ```
- lmon  ~/projetos/loja/storage/logs                                       3 arquivo(s)
+ lmon   1 Logs   2 Jobs            ~/projetos/loja/storage/logs · 3 arquivo(s)
 ┌ Arquivos ──────────────┐┌ laravel.log ──────────────────────────────────────────────┐
 │▶ laravel.log       1.6K││ 08:01:12  ERROR    [production]  Undefined variable $total │
 │  worker.log      [2 ⚠1]││     ↳ ErrorException(code: 0): ... OrderController.php:58  │
@@ -50,6 +54,7 @@ chegaram (`▼ N novas`). `End` (ou descer até o fim) volta a seguir.
 
 | Tecla | Ação |
 |---|---|
+| `1` `2` / `F1` `F2` | troca de tela: Logs / Jobs (ou clique no menu) |
 | `Tab` / `←` `→` | alterna o foco entre arquivos e visualizador |
 | `↑↓` / `j k` | troca de arquivo / move a seleção de entrada |
 | `PgUp PgDn`, `Home g`, `End G` | paginação; `End` volta a seguir o fim |
@@ -59,7 +64,7 @@ chegaram (`▼ N novas`). `End` (ou descer até o fim) volta a seguir.
 | `t` | stack trace: completo → resumido (5 linhas) → oculto |
 | `?` | ajuda |
 | `q` / `Ctrl+C` | sair |
-| mouse | roda rola, clique seleciona arquivo ou entrada |
+| mouse | roda rola, clique seleciona tela, arquivo ou entrada |
 
 Com a captura de mouse ativa, selecione texto com **Shift + arrastar** (Windows Terminal e a maioria dos terminais).
 

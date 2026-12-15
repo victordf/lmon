@@ -36,6 +36,39 @@ pub enum Focus {
     Viewer,
 }
 
+/// Telas do menu superior.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum Screen {
+    Logs,
+    Jobs,
+}
+
+impl Screen {
+    /// Ordem do menu. Uma tela nova só precisa entrar aqui.
+    pub const ALL: [Screen; 2] = [Screen::Logs, Screen::Jobs];
+
+    pub fn title(self) -> &'static str {
+        match self {
+            Screen::Logs => "Logs",
+            Screen::Jobs => "Jobs",
+        }
+    }
+
+    /// Número do menu: é o rótulo e a tecla (`1`, `F1`...).
+    pub fn number(self) -> u8 {
+        Screen::ALL.iter().position(|&s| s == self).unwrap_or(0) as u8 + 1
+    }
+
+    fn for_key(code: KeyCode) -> Option<Screen> {
+        let n = match code {
+            KeyCode::Char(c @ '1'..='9') => c as u8 - b'0',
+            KeyCode::F(n) => n,
+            _ => return None,
+        };
+        Screen::ALL.into_iter().find(|s| s.number() == n)
+    }
+}
+
 #[derive(Debug, Clone, PartialEq)]
 pub enum Mode {
     Normal,
@@ -48,6 +81,7 @@ pub struct App {
     pub dir: PathBuf,
     pub sources: Vec<LogSource>,
     pub selected: usize,
+    pub screen: Screen,
     pub focus: Focus,
     pub mode: Mode,
     pub filter: Filter,
@@ -57,6 +91,7 @@ pub struct App {
     pub quit: bool,
     max_entries: usize,
     /// Áreas do último desenho, para o mouse.
+    pub menu_areas: Vec<(Screen, Rect)>,
     pub sidebar_area: Rect,
     pub sidebar_offset: usize,
     pub viewer_area: Rect,
@@ -68,6 +103,7 @@ impl App {
             dir: target.dir,
             sources: Vec::new(),
             selected: 0,
+            screen: Screen::Logs,
             focus: Focus::Viewer,
             mode: Mode::Normal,
             filter,
@@ -76,6 +112,7 @@ impl App {
             status: None,
             quit: false,
             max_entries,
+            menu_areas: Vec::new(),
             sidebar_area: Rect::default(),
             sidebar_offset: 0,
             viewer_area: Rect::default(),
@@ -272,11 +309,29 @@ impl App {
         }
     }
 
+    /// Teclas globais (valem em qualquer tela) e, depois, as da tela ativa.
     fn on_normal_key(&mut self, code: KeyCode) {
-        let page = self.current().map_or(10, |s| s.view.page_entries.max(1));
+        if let Some(screen) = Screen::for_key(code) {
+            self.set_screen(screen);
+            return;
+        }
         match code {
             KeyCode::Char('q') => self.quit = true,
             KeyCode::Char('?') => self.mode = Mode::Help,
+            _ => match self.screen {
+                Screen::Logs => self.on_logs_key(code),
+                Screen::Jobs => {}
+            },
+        }
+    }
+
+    pub fn set_screen(&mut self, screen: Screen) {
+        self.screen = screen;
+    }
+
+    fn on_logs_key(&mut self, code: KeyCode) {
+        let page = self.current().map_or(10, |s| s.view.page_entries.max(1));
+        match code {
             KeyCode::Char('/') => {
                 let text = self
                     .filter
@@ -380,6 +435,16 @@ impl App {
 
     pub fn on_mouse(&mut self, m: MouseEvent) {
         let pos = Position::new(m.column, m.row);
+        if self.mode == Mode::Normal && m.kind == MouseEventKind::Down(MouseButton::Left) {
+            let clicked = self.menu_areas.iter().find(|(_, r)| r.contains(pos));
+            if let Some(&(screen, _)) = clicked {
+                self.set_screen(screen);
+                return;
+            }
+        }
+        if self.screen != Screen::Logs {
+            return;
+        }
         match (&mut self.mode, m.kind) {
             (Mode::Detail { scroll }, MouseEventKind::ScrollUp) => {
                 *scroll = scroll.saturating_sub(WHEEL_STEP)

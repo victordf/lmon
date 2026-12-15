@@ -2,6 +2,7 @@
 //! visualizador. O scroll é controlado pelo próprio lmon.
 
 pub mod app;
+mod screens;
 mod ui;
 pub mod viewer;
 pub mod wrap;

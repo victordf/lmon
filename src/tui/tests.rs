@@ -10,7 +10,7 @@ use ratatui::backend::TestBackend;
 use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 use tempfile::TempDir;
 
-use super::app::{App, Focus, Mode};
+use super::app::{App, Focus, Mode, Screen};
 use super::ui;
 use crate::filter::Filter;
 use crate::formatter::{Formatter, TraceMode};
@@ -321,4 +321,101 @@ fn mouse_click_and_wheel() {
     ));
     assert_eq!(fx.app.current().unwrap().name, "worker.log");
     assert_eq!(fx.app.focus, Focus::Sidebar);
+}
+
+#[test]
+fn menu_switches_screens() {
+    let mut fx = setup();
+    let screen = render(&mut fx.app);
+    assert!(screen.contains(" 1 Logs "), "{screen}");
+    assert!(screen.contains(" 2 Jobs "));
+    assert!(screen.contains("▶ laravel.log"));
+
+    key(&mut fx.app, KeyCode::Char('2'));
+    let screen = render(&mut fx.app);
+    assert_eq!(fx.app.screen, Screen::Jobs);
+    assert!(screen.contains("Monitor de jobs — em breve"), "{screen}");
+    assert!(screen.contains("em desenvolvimento"));
+    assert!(!screen.contains("▶ laravel.log"));
+    assert!(!screen.contains("SEGUINDO"));
+
+    key(&mut fx.app, KeyCode::Char('1'));
+    let screen = render(&mut fx.app);
+    assert_eq!(fx.app.screen, Screen::Logs);
+    assert!(screen.contains("▶ laravel.log"));
+
+    key(&mut fx.app, KeyCode::F(2));
+    assert_eq!(fx.app.screen, Screen::Jobs);
+    key(&mut fx.app, KeyCode::F(1));
+    assert_eq!(fx.app.screen, Screen::Logs);
+    // Tecla sem tela correspondente não faz nada.
+    key(&mut fx.app, KeyCode::Char('3'));
+    assert_eq!(fx.app.screen, Screen::Logs);
+}
+
+#[test]
+fn logs_keys_ignored_on_jobs() {
+    let mut fx = setup();
+    key(&mut fx.app, KeyCode::Char('2'));
+    key(&mut fx.app, KeyCode::Char('l'));
+    assert_eq!(fx.app.filter.min_level, None);
+    key(&mut fx.app, KeyCode::Char('/'));
+    assert_eq!(fx.app.mode, Mode::Normal);
+    key(&mut fx.app, KeyCode::Tab);
+    assert_eq!(fx.app.focus, Focus::Viewer);
+
+    key(&mut fx.app, KeyCode::Char('?'));
+    assert!(render(&mut fx.app).contains(" Atalhos "));
+    key(&mut fx.app, KeyCode::Esc);
+    key(&mut fx.app, KeyCode::Char('q'));
+    assert!(fx.app.quit);
+}
+
+#[test]
+fn digits_in_search_are_text() {
+    let mut fx = setup();
+    key(&mut fx.app, KeyCode::Char('/'));
+    type_text(&mut fx.app, "2");
+    assert_eq!(fx.app.screen, Screen::Logs);
+    assert!(matches!(&fx.app.mode, Mode::Search { text, .. } if text == "2"));
+}
+
+#[test]
+fn menu_click_switches_screen() {
+    use ratatui::crossterm::event::{MouseButton, MouseEvent, MouseEventKind};
+    let click = |column, row| MouseEvent {
+        kind: MouseEventKind::Down(MouseButton::Left),
+        column,
+        row,
+        modifiers: KeyModifiers::NONE,
+    };
+    let mut fx = setup();
+    render(&mut fx.app);
+    let viewer = fx.app.viewer_area;
+    let (_, jobs) = fx.app.menu_areas[1];
+
+    fx.app.on_mouse(click(jobs.x + 1, jobs.y));
+    assert_eq!(fx.app.screen, Screen::Jobs);
+    render(&mut fx.app);
+    assert_eq!(fx.app.viewer_area, ratatui::layout::Rect::default());
+
+    // Na tela Jobs, clicar onde ficava o visualizador não mexe na seleção dos logs.
+    fx.app.on_mouse(click(viewer.x + 5, viewer.y + 1));
+    assert!(fx.app.current().unwrap().view.following);
+
+    let (_, logs) = fx.app.menu_areas[0];
+    fx.app.on_mouse(click(logs.x, logs.y));
+    assert_eq!(fx.app.screen, Screen::Logs);
+}
+
+#[test]
+fn sources_keep_updating_on_jobs() {
+    let mut fx = setup();
+    key(&mut fx.app, KeyCode::Char('2'));
+    append(&fx.logs.join("worker.log"), &line("ERROR", "job falhou"));
+    poll_settled(&mut fx.app);
+    render(&mut fx.app);
+
+    key(&mut fx.app, KeyCode::Char('1'));
+    assert!(render(&mut fx.app).contains("[1 ⚠1]"));
 }
