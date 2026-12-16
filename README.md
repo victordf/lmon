@@ -9,11 +9,17 @@
 </p>
 
 <p align="center">
+  <a href="https://github.com/victordf/lmon/actions/workflows/ci.yml"><img src="https://github.com/victordf/lmon/actions/workflows/ci.yml/badge.svg" alt="CI"></a>
+  <a href="https://github.com/victordf/lmon/releases/latest"><img src="https://img.shields.io/github/v/release/victordf/lmon" alt="Release"></a>
+  <a href="LICENSE"><img src="https://img.shields.io/badge/licen%C3%A7a-MIT-blue" alt="Licença MIT"></a>
+</p>
+
+<p align="center">
   <a href="#instalação">Instalação</a> ·
   <a href="#uso">Uso</a> ·
   <a href="#tela-de-logs">Logs</a> ·
   <a href="#tela-de-jobs">Jobs</a> ·
-  <a href="#windows-powershell--windows-terminal">Windows</a> ·
+  <a href="#windows">Windows</a> ·
   <a href="#desenvolvimento">Desenvolvimento</a>
 </p>
 
@@ -24,13 +30,15 @@
 - [Sobre](#sobre)
 - [Instalação](#instalação)
   - [Linux / WSL](#linux--wsl)
-  - [Windows (PowerShell / Windows Terminal)](#windows-powershell--windows-terminal)
+  - [Windows](#windows)
+  - [Compilando do código-fonte](#compilando-do-código-fonte)
 - [Uso](#uso)
   - [Tela de Logs](#tela-de-logs)
   - [Tela de Jobs](#tela-de-jobs)
   - [Modo simples (`--plain`)](#modo-simples---plain)
   - [Opções](#opções)
 - [Desenvolvimento](#desenvolvimento)
+- [Licença](#licença)
 
 ## Sobre
 
@@ -57,7 +65,40 @@ Interface de terminal para acompanhar os logs de um projeto Laravel.
 
 ## Instalação
 
+Binários prontos para Linux (x86_64 e ARM64) e Windows (x86_64) em cada
+[release](https://github.com/victordf/lmon/releases).
+
 ### Linux / WSL
+
+```bash
+curl --proto '=https' --tlsv1.2 -LsSf https://github.com/victordf/lmon/releases/latest/download/lmon-installer.sh | sh
+```
+
+Instala em `~/.local/bin/lmon`. O binário é estático (musl) e roda em qualquer distribuição.
+
+### Windows
+
+No PowerShell:
+
+```powershell
+powershell -ExecutionPolicy Bypass -c "irm https://github.com/victordf/lmon/releases/latest/download/lmon-installer.ps1 | iex"
+```
+
+Instala em `%USERPROFILE%\.local\bin` e adiciona a pasta ao PATH do usuário (sem admin). Depois,
+abra um terminal novo e rode `lmon` na raiz do projeto Laravel.
+
+> [!NOTE]
+> - **Use o Windows Terminal.** O console antigo (conhost), com fontes raster, pode mostrar `?`
+>   no lugar de `▶ ⚠ ● ▼`.
+> - **Pipe no PowerShell 5.1:** para encadear a saída (`lmon --plain … | Select-String …`), rode
+>   antes `[Console]::OutputEncoding = [Text.Encoding]::UTF8`. Sem isso, os acentos chegam quebrados.
+> - **O `lmon` não segura os arquivos abertos**, então o Laravel pode rotacionar e apagar os logs
+>   diários normalmente.
+
+Para atualizar, rode o comando de instalação de novo. Download manual, checksums e desinstalação:
+[docs/PUBLICACAO.md](docs/PUBLICACAO.md#5-como-o-usuário-instala).
+
+### Compilando do código-fonte
 
 ```bash
 cargo install --path .          # instala em ~/.cargo/bin/lmon (já no PATH com rustup)
@@ -70,9 +111,7 @@ cargo build --release
 sudo cp target/release/lmon /usr/local/bin/
 ```
 
-### Windows (PowerShell / Windows Terminal)
-
-O `lmon.exe` é gerado a partir do WSL/Linux com [cross](https://github.com/cross-rs/cross),
+O `lmon.exe` também pode ser gerado a partir do WSL/Linux com [cross](https://github.com/cross-rs/cross),
 que compila dentro de um container Docker com o mingw-w64:
 
 ```bash
@@ -88,25 +127,14 @@ O [Cross.toml](Cross.toml) aponta para a imagem `main` do cross. A imagem da ver
 um mingw antigo, sem a `libsynchronization` que o Rust atual exige. O `.exe` resultante depende
 só de DLLs do sistema e não precisa de nenhuma instalação extra.
 
-Instalação no PATH do usuário (PowerShell, sem admin):
+Instalação manual desse `.exe` no PATH do usuário (PowerShell, sem admin; ajuste o caminho do WSL):
 
 ```powershell
 New-Item -ItemType Directory -Force "$env:USERPROFILE\bin" | Out-Null
-Copy-Item "\\wsl.localhost\Ubuntu\home\victor\98_estudo_rust\laravel_monitor\dist\lmon.exe" "$env:USERPROFILE\bin\"
+Copy-Item "\\wsl.localhost\Ubuntu\<caminho-do-projeto>\dist\lmon.exe" "$env:USERPROFILE\bin\"
 $userPath = [Environment]::GetEnvironmentVariable("Path", "User")
 [Environment]::SetEnvironmentVariable("Path", "$userPath;$env:USERPROFILE\bin", "User")
 ```
-
-Depois, abra um terminal novo e rode `lmon` na raiz do projeto Laravel.
-
-> [!NOTE]
-> - **Use o Windows Terminal.** O console antigo (conhost), com fontes raster, pode mostrar `?`
->   no lugar de `▶ ⚠ ● ▼`.
-> - **Pipe no PowerShell 5.1:** para encadear a saída (`lmon --plain … | Select-String …`), rode
->   antes `[Console]::OutputEncoding = [Text.Encoding]::UTF8`. Sem isso, os acentos chegam quebrados.
-> - **O `lmon` não segura os arquivos abertos**, então o Laravel pode rotacionar e apagar os logs
->   diários normalmente.
-> - **Testes no Windows (via Wine, no container):** `cross test --target x86_64-pc-windows-gnu`.
 
 ## Uso
 
@@ -244,4 +272,12 @@ cargo clippy --all-targets -- -D warnings
 cargo fmt --check
 ```
 
-Como o projeto foi construído, arquivo por arquivo: [docs/DESENVOLVIMENTO.md](docs/DESENVOLVIMENTO.md).
+Testes no Windows (via Wine, no container): `cross test --target x86_64-pc-windows-gnu`. O CI
+(GitHub Actions) roda os três comandos acima em Linux e Windows a cada push na `main`.
+
+- Como o projeto foi construído, arquivo por arquivo: [docs/DESENVOLVIMENTO.md](docs/DESENVOLVIMENTO.md).
+- Como publicar uma versão (tag → GitHub Actions → release): [docs/PUBLICACAO.md](docs/PUBLICACAO.md).
+
+## Licença
+
+[MIT](LICENSE).

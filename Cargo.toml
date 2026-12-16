@@ -2,7 +2,13 @@
 name = "lmon"
 version = "0.1.0"
 edition = "2024"
-description = "Monitor de logs do Laravel no terminal (tail -f formatado)"
+description = "Monitor de logs e filas do Laravel no terminal"
+license = "MIT"
+repository = "https://github.com/victordf/lmon"
+homepage = "https://github.com/victordf/lmon"
+readme = "README.md"
+keywords = ["laravel", "logs", "tui", "queue", "monitor"]
+categories = ["command-line-utilities", "development-tools"]
 
 [dependencies]
 anyhow = "1.0.105"
@@ -22,6 +28,11 @@ tempfile = "3.27.0"
 lto = true
 strip = true
 codegen-units = 1
+
+# The profile that 'dist' will build with
+[profile.dist]
+inherits = "release"
+lto = true
 
 [target."cfg(windows)".dependencies]
 windows-sys = { version = "0.101.0", features = ["Win32_Storage_FileSystem", "Win32_Foundation"] }

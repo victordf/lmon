@@ -42,7 +42,7 @@ Este documento explica a arquitetura do `lmon`: o que cada arquivo faz, como as 
    - [jobs/worker.rs](#jobsworkerrs)
    - [jobs/mod.rs](#jobsmodrs)
 9. [Testes](#9-testes)
-10. [Build e Windows](#10-build-e-windows)
+10. [Build, Windows e publicação](#10-build-windows-e-publicação)
 11. [Decisões e armadilhas](#11-decisões-e-armadilhas)
 
 ---
@@ -91,6 +91,7 @@ O projeto cresceu em cinco etapas:
 3. **v3: Windows.** O `.exe` é gerado com `cross` (Docker). O código ganhou a identidade de arquivo via índice NTFS, a ativação de ANSI no console e a limpeza de caminhos `\\?\`. O `follower` passou a nunca manter arquivos abertos (detalhes na [seção 11](#11-decisões-e-armadilhas)).
 4. **v4: menu de telas.** A TUI ganhou um menu superior com as telas **Logs** (tudo o que existia até então) e **Jobs** (por enquanto só um aviso "em breve"). O desenho de cada tela foi para `tui/screens/`, e o `ui.rs` ficou com o que é comum: menu, barra de status e popups.
 5. **v5: monitor de jobs.** A tela Jobs passou a listar os jobs em execução, pendentes e com falha, e as execuções com os logs de cada uma. Para isso o `lmon` precisa rodar PHP dentro do projeto: no host ou em um container Docker, detectado pelos mounts. Ele envia um script PHP próprio pelo stdin, que inicializa o Laravel e responde em JSON. Entrou o módulo `jobs/` (seção 8).
+6. **v6: publicação.** O `lmon` passou a ser publicado pelo GitHub Actions: um push de tag `vX.Y.Z` gera, com o [dist](https://github.com/axodotdev/cargo-dist), os binários de Linux (x86_64 e ARM64, musl) e Windows (x86_64) e os instaladores `curl | sh` e `irm | iex`. Um workflow de CI roda fmt, clippy e testes em Linux e Windows. Passo a passo em [PUBLICACAO.md](PUBLICACAO.md).
 
 ---
 
@@ -140,8 +141,14 @@ Na TUI existe uma camada a mais: cada arquivo vira um `LogSource` (dono do seu `
 
 ```
 laravel_monitor/
-├── Cargo.toml              dependências, perfil de release (LTO, strip)
+├── Cargo.toml              dependências, metadados, perfil de release (LTO, strip)
 ├── Cross.toml              imagem Docker usada pelo cross para o Windows
+├── dist-workspace.toml     configuração do dist (alvos e instaladores do release)
+├── LICENSE                 licença MIT
+├── .github/workflows/
+│   ├── ci.yml              fmt, clippy e testes em Linux e Windows
+│   └── release.yml         release a cada tag vX.Y.Z (gerado pelo dist)
+├── docs/                   este documento e o PUBLICACAO.md
 ├── scripts/
 │   └── build-windows.sh    gera dist/lmon.exe
 ├── src/
@@ -676,7 +683,7 @@ Para validar o código do Windows, `cross test --target x86_64-pc-windows-gnu` r
 
 ---
 
-## 10. Build e Windows
+## 10. Build, Windows e publicação
 
 - **`Cargo.toml`**: o perfil `release` usa `lto = true`, `codegen-units = 1` e `strip = true`, o que gera um binário menor e mais rápido. A dependência `windows-sys` só entra no build do Windows (`[target."cfg(windows)".dependencies]`).
 - **`scripts/build-windows.sh`**: confere se o `cross` e o Docker estão disponíveis, roda `cross build --release --target x86_64-pc-windows-gnu` e copia o resultado para `dist/lmon.exe`. O target `windows-gnu` linka o runtime do mingw estaticamente, então o `.exe` só depende de DLLs do próprio Windows.
@@ -692,6 +699,13 @@ Adaptações no código para o Windows:
 | `ui.rs` | `canonicalize()` devolve `\\?\C:\...` | `shorten_path` remove o prefixo e usa `USERPROFILE` para o `~` |
 | `app.rs` | O Windows envia Press **e** Release de cada tecla | Só eventos `KeyEventKind::Press` são tratados |
 | `grouper.rs` / `follower.rs` | Linhas CRLF | `trim_end_matches('\r')` |
+
+Publicação (detalhes em [PUBLICACAO.md](PUBLICACAO.md)):
+
+- **`.github/workflows/ci.yml`**: em cada push na `main` e em PRs, roda `cargo fmt --check`, `cargo clippy --all-targets -- -D warnings` e `cargo test` em `ubuntu-latest` e `windows-latest`. Substitui, no dia a dia, o teste via Wine.
+- **`dist-workspace.toml`**: configuração do dist. Define os alvos (`x86_64-unknown-linux-musl`, `aarch64-unknown-linux-musl` em runner ARM nativo e `x86_64-pc-windows-msvc`), os instaladores (`shell` e `powershell`) e a pasta de instalação (`~/.local/bin`, independente do Rust).
+- **`.github/workflows/release.yml`**: gerado pelo `dist generate` a partir do toml; não se edita à mão. Num push de tag `vX.Y.Z` (igual ao `version` do `Cargo.toml`), compila cada alvo, gera checksums e instaladores e cria o GitHub Release.
+- **Por que musl no Linux**: o binário sai estático, sem depender da versão da glibc da distribuição; como o `lmon` não tem dependências em C, o alvo compila sem ajustes. No Windows o release usa `msvc`, compilado nativamente no runner, em vez do `windows-gnu` do `cross` local.
 
 ---
 
