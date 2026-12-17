@@ -52,7 +52,7 @@ testes em Linux e Windows a cada push na `main` e em cada PR.
 | Arquivo | O que é | Quem edita |
 |---|---|---|
 | `dist-workspace.toml` | configuração do dist: alvos, instaladores, pasta de instalação | à mão |
-| `.github/workflows/release.yml` | pipeline de release | **gerado** pelo `dist generate`, não editar |
+| `.github/workflows/release.yml` | pipeline de release | gerado pelo `dist generate`, **com um ajuste manual** no job `host` ([seção 3](#ajuste-manual-no-releaseyml)) |
 | `.github/workflows/ci.yml` | testes em Linux e Windows | à mão |
 | `Cargo.toml` | `version` define o número da versão; metadados (licença, repositório) | à mão |
 
@@ -105,6 +105,7 @@ targets = ["aarch64-unknown-linux-musl", "x86_64-unknown-linux-musl", "x86_64-pc
 install-path = ["$XDG_BIN_HOME/", "$XDG_DATA_HOME/../bin", "~/.local/bin"]
 install-updater = false
 pr-run-mode = "plan"
+allow-dirty = ["ci"]
 
 [dist.github-custom-runners]
 aarch64-unknown-linux-musl = "ubuntu-24.04-arm"
@@ -119,6 +120,7 @@ aarch64-unknown-linux-musl = "ubuntu-24.04-arm"
 | `install-path` | onde os instaladores colocam o binário: `$XDG_BIN_HOME` se existir, senão `~/.local/bin`. No Windows vira `%USERPROFILE%\.local\bin`, que o instalador adiciona ao PATH do usuário. Assim não depende do Rust (`~/.cargo/bin`) |
 | `install-updater = false` | não instala o `lmon-update`; para atualizar, roda-se o instalador de novo |
 | `pr-run-mode = "plan"` | em PRs, só confere o plano, sem compilar os binários |
+| `allow-dirty = ["ci"]` | o `release.yml` tem um ajuste manual (abaixo); o dist não o regenera nem acusa diferença |
 | `github-custom-runners` | runner ARM nativo para o alvo aarch64 |
 
 O `dist init` também acrescenta ao `Cargo.toml` o perfil usado nos binários do release:
@@ -150,6 +152,7 @@ dist build --artifacts=all --target x86_64-unknown-linux-musl
 ls target/distrib/
 
 # 4. Confere que o release.yml bate com o toml (o CI do dist faz essa mesma checagem).
+#    Com allow-dirty = ["ci"] (ajuste manual abaixo), essa checagem ignora o release.yml.
 dist generate --check
 
 # 5. Versiona a configuração.
@@ -172,9 +175,37 @@ docker run --rm -v $S:/srv:ro alpine sh -c '
   ~/.local/bin/lmon --version'
 ```
 
-Sempre que mudar o `dist-workspace.toml` (ou atualizar o dist com `dist selfupdate`), rode
-`dist generate` e commite o `release.yml` junto. Se esquecer, a etapa *plan* do release falha
-avisando que o workflow está desatualizado.
+### Ajuste manual no `release.yml`
+
+O workflow gerado pelo dist 0.34 usa `upload-artifact@v7` + `download-artifact@v8`. No job `host`,
+ele envia o `dist-manifest.json` como artefato e, logo em seguida, baixa todos os `artifacts-*` de
+novo, incluindo esse que acabou de enviar. Essa combinação tem um bug conhecido: o artefato aparece
+na listagem, mas o download falha com **"Unable to download artifact(s): No artifacts found for
+ID"** ([actions/upload-artifact#835](https://github.com/actions/upload-artifact/issues/835),
+[actions/download-artifact#505](https://github.com/actions/download-artifact/issues/505)). Na
+v0.1.0 falhou duas vezes seguidas, inclusive no re-run.
+
+O ajuste troca o passo "Download GitHub Artifacts" por "Collect GitHub Artifacts", que copia os
+arquivos que o passo "Fetch artifacts" já tinha baixado (`target/distrib/`) e o
+`dist-manifest.json` local para `artifacts/`. O resultado é o mesmo conjunto de arquivos, sem
+nova chamada à API de artefatos:
+
+```yaml
+      - name: "Collect GitHub Artifacts"
+        run: |
+          mkdir -p artifacts
+          find target/distrib -maxdepth 1 -type f -exec cp {} artifacts/ \;
+          cp dist-manifest.json artifacts/
+          ls -la artifacts
+```
+
+Por causa dele, o `dist-workspace.toml` tem `allow-dirty = ["ci"]`, e o `dist generate` deixa o
+`release.yml` como está. **Para regenerar o workflow** (mudança no toml ou dist novo):
+
+1. comente `allow-dirty = ["ci"]`;
+2. rode `dist generate` (o `release.yml` volta ao original do dist);
+3. reaplique o passo acima no job `host`, se o bug ainda existir na versão nova (veja as issues);
+4. descomente `allow-dirty` e commite os dois arquivos.
 
 ---
 
@@ -268,7 +299,8 @@ Uma versão específica: troque `latest/download` por `download/v0.2.0` na URL d
 | Sintoma | Causa | Solução |
 |---|---|---|
 | Release falha na etapa *plan* dizendo que a versão não bate | tag `v0.2.0` com `version = "0.1.0"` no `Cargo.toml` | apague a tag (`git push --delete origin v0.2.0; git tag -d v0.2.0`), corrija a versão, crie de novo |
-| *plan* diz que o `release.yml` está desatualizado | o toml mudou sem `dist generate` | `dist generate`, commit, recrie a tag |
+| *plan* diz que o `release.yml` está desatualizado | `allow-dirty` foi removido do toml | recoloque `allow-dirty = ["ci"]` ou regenere ([seção 3](#ajuste-manual-no-releaseyml)) |
+| "No artifacts found for ID" no job `host` | bug do `upload-artifact@v7` + `download-artifact@v8` | o ajuste manual já evita; se o workflow foi regenerado, reaplique-o |
 | Job ARM fica em "Waiting for a runner" | repositório privado (o `ubuntu-24.04-arm` grátis é só para públicos) | torne o repositório público, ou remova `aarch64-unknown-linux-musl` dos `targets` |
 | Release apagado, mas a tag ficou | a tag ainda existe no GitHub | apague a tag remota e local antes de publicar de novo |
 | `curl ... | sh` responde 404 | repositório privado ou ainda sem nenhum release estável | publique uma versão sem sufixo `-rc` / torne o repositório público |

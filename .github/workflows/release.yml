@@ -256,12 +256,16 @@ jobs:
           name: artifacts-dist-manifest
           path: dist-manifest.json
       # Create a GitHub Release while uploading all files to it
-      - name: "Download GitHub Artifacts"
-        uses: actions/download-artifact@v8
-        with:
-          pattern: artifacts-*
-          path: artifacts
-          merge-multiple: true
+      # Ajuste manual (allow-dirty = ["ci"] no dist-workspace.toml): em vez de baixar de novo
+      # os artifacts-*, incluindo o dist-manifest que este job acabou de enviar (o que falha
+      # com "No artifacts found for ID": actions/upload-artifact#835), reaproveita os
+      # arquivos que o passo "Fetch artifacts" já baixou e o dist-manifest.json local.
+      - name: "Collect GitHub Artifacts"
+        run: |
+          mkdir -p artifacts
+          find target/distrib -maxdepth 1 -type f -exec cp {} artifacts/ \;
+          cp dist-manifest.json artifacts/
+          ls -la artifacts
       - name: Cleanup
         run: |
           # Remove the granular manifests
